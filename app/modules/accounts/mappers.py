@@ -99,6 +99,7 @@ def _account_to_summary(
         email=account.email,
         display_name=account.email,
         plan_type=plan_type,
+        provider=account.provider or "openai",
         status=account.status.value,
         usage=AccountUsage(
             primary_remaining_percent=primary_remaining_percent,

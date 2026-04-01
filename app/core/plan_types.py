@@ -10,6 +10,7 @@ ACCOUNT_PLAN_TYPES: Final[set[str]] = {
     "business",
     "enterprise",
     "edu",
+    "claude",
 }
 
 RATE_LIMIT_PLAN_TYPES: Final[set[str]] = {

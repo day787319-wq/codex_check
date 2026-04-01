@@ -186,6 +186,8 @@ class UsageUpdater:
         for account in accounts:
             if account.status == AccountStatus.DEACTIVATED:
                 continue
+            if (account.provider or "openai") != "openai":
+                continue
             latest = latest_usage.get(account.id)
             if _latest_usage_is_fresh(latest, now=now, interval_seconds=interval):
                 continue

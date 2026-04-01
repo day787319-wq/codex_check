@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import aiohttp
 from pydantic import ValidationError
 
-from app.core.auth import OpenAIAuthClaims, extract_id_token_claims
+from app.core.auth import OpenAIAuthClaims, extract_claude_id_token_claims, extract_id_token_claims
 from app.core.auth.models import OAuthTokenPayload
 from app.core.balancer import PERMANENT_FAILURE_CODES
 from app.core.clients.http import get_http_client
@@ -60,15 +60,24 @@ def classify_refresh_error(code: str | None) -> bool:
 async def refresh_access_token(
     refresh_token: str,
     *,
+    provider: str = "openai",
     session: aiohttp.ClientSession | None = None,
 ) -> TokenRefreshResult:
     settings = get_settings()
-    url = f"{settings.auth_base_url.rstrip('/')}/oauth/token"
+    if provider == "claude":
+        base_url = settings.claude_auth_base_url.rstrip("/")
+        client_id = settings.claude_oauth_client_id
+        scope = settings.claude_oauth_scope
+    else:
+        base_url = settings.auth_base_url.rstrip("/")
+        client_id = settings.oauth_client_id
+        scope = settings.oauth_scope
+    url = f"{base_url}/oauth/token"
     payload = {
         "grant_type": "refresh_token",
-        "client_id": settings.oauth_client_id,
+        "client_id": client_id,
         "refresh_token": refresh_token,
-        "scope": settings.oauth_scope,
+        "scope": scope,
     }
     timeout = aiohttp.ClientTimeout(total=_effective_token_refresh_timeout(settings.token_refresh_timeout_seconds))
 
@@ -97,6 +106,17 @@ async def refresh_access_token(
 
     if not payload_data.access_token or not payload_data.refresh_token or not payload_data.id_token:
         raise RefreshError("invalid_response", "Refresh response missing tokens", False)
+
+    if provider == "claude":
+        claude_claims = extract_claude_id_token_claims(payload_data.id_token)
+        return TokenRefreshResult(
+            access_token=payload_data.access_token,
+            refresh_token=payload_data.refresh_token,
+            id_token=payload_data.id_token,
+            account_id=claude_claims.sub,
+            plan_type="claude",
+            email=claude_claims.email,
+        )
 
     claims = extract_id_token_claims(payload_data.id_token)
     auth_claims = claims.auth or OpenAIAuthClaims()

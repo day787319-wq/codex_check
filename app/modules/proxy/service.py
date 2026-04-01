@@ -449,7 +449,9 @@ class ProxyService:
 
             async def _call_compact(target: Account) -> CompactResponsePayload:
                 access_token = self._encryptor.decrypt(target.access_token_encrypted)
-                account_id = _header_account_id(target.chatgpt_account_id)
+                _provider = target.provider or "openai"
+                account_id = _header_account_id(target.chatgpt_account_id) if _provider == "openai" else None
+                _upstream_base_url = get_settings().claude_upstream_base_url if _provider == "claude" else None
                 remaining_budget = _remaining_budget_seconds(deadline)
                 if remaining_budget <= 0:
                     logger.warning(
@@ -468,7 +470,7 @@ class ProxyService:
                         total_timeout_seconds=remaining_budget,
                     )
                 try:
-                    return await core_compact_responses(payload, filtered, access_token, account_id)
+                    return await core_compact_responses(payload, filtered, access_token, account_id, base_url=_upstream_base_url)
                 finally:
                     pop_compact_timeout_overrides(timeout_tokens)
 
@@ -3769,7 +3771,9 @@ class ProxyService:
     ) -> AsyncIterator[str]:
         account_id_value = account.id
         access_token = self._encryptor.decrypt(account.access_token_encrypted)
-        account_id = _header_account_id(account.chatgpt_account_id)
+        _acct_provider = account.provider or "openai"
+        account_id = _header_account_id(account.chatgpt_account_id) if _acct_provider == "openai" else None
+        _stream_base_url = get_settings().claude_upstream_base_url if _acct_provider == "claude" else None
         model = payload.model
         requested_service_tier = payload.service_tier
         service_tier = requested_service_tier
@@ -3789,6 +3793,7 @@ class ProxyService:
                     headers,
                     access_token,
                     account_id,
+                    base_url=_stream_base_url,
                     raise_for_status=True,
                     upstream_stream_transport_override=upstream_stream_transport,
                 )
@@ -3798,6 +3803,7 @@ class ProxyService:
                     headers,
                     access_token,
                     account_id,
+                    base_url=_stream_base_url,
                     raise_for_status=True,
                 )
             iterator = stream.__aiter__()

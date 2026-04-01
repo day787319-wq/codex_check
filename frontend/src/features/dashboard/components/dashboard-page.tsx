@@ -6,6 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { AlertMessage } from "@/components/alert-message";
 import { useAccountMutations } from "@/features/accounts/hooks/use-accounts";
 import { AccountCards } from "@/features/dashboard/components/account-cards";
+import { CodexConnectPanel } from "@/features/dashboard/components/codex-connect-panel";
 import { CurrentAccountAlert } from "@/features/dashboard/components/current-account-alert";
 import { DashboardSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { RequestFilters } from "@/features/dashboard/components/filters/request-filters";
@@ -137,6 +138,7 @@ export function DashboardPage() {
       ) : (
         <>
           <CurrentAccountAlert />
+          <CodexConnectPanel />
 
           <StatsGrid stats={view.stats} />
 

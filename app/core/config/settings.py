@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     oauth_redirect_uri: str = "http://localhost:1455/auth/callback"
     oauth_callback_host: str = _default_oauth_callback_host()
     oauth_callback_port: int = 1455  # Do not change the port. OpenAI dislikes changes.
+    claude_auth_base_url: str = "https://claude.ai"
+    claude_oauth_client_id: str = "9d1c250a-e61b-48f7-a536-85d97d7ee823"
+    claude_oauth_scope: str = "openid profile email"
+    claude_oauth_redirect_uri: str = "http://localhost:1455/auth/callback"
+    claude_upstream_base_url: str = "https://api.anthropic.com/v1"
     token_refresh_timeout_seconds: float = 8.0
     transcription_request_budget_seconds: float = Field(default=120.0, gt=0)
     token_refresh_interval_days: int = 8

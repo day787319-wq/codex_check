@@ -41,6 +41,7 @@ export function AccountListItem({ account, selected, showAccountId = false, onSe
   const baseSubtitle = emailSubtitle ?? formatSlug(account.planType);
   const idSuffix = showAccountId ? ` | ID ${formatCompactAccountId(account.accountId)}` : "";
   const secondary = account.usage?.secondaryRemainingPercent ?? null;
+  const isClaude = account.provider === "claude";
 
   return (
     <button
@@ -55,9 +56,16 @@ export function AccountListItem({ account, selected, showAccountId = false, onSe
     >
       <div className="flex items-center gap-2.5">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">
-            {titleIsEmail && blurred ? <span className="privacy-blur">{title}</span> : title}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-sm font-medium">
+              {titleIsEmail && blurred ? <span className="privacy-blur">{title}</span> : title}
+            </p>
+            {isClaude ? (
+              <span className="shrink-0 rounded px-1 py-0.5 text-[10px] font-medium bg-orange-500/10 text-orange-600 dark:text-orange-400">
+                Claude
+              </span>
+            ) : null}
+          </div>
           <p className="truncate text-xs text-muted-foreground" title={showAccountId ? `Account ID ${account.accountId}` : undefined}>
             {emailSubtitle ? <><span className={blurred ? "privacy-blur" : undefined}>{emailSubtitle}</span>{idSuffix}</> : <>{baseSubtitle}{idSuffix}</>}
           </p>

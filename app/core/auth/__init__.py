@@ -50,6 +50,15 @@ class IdTokenClaims(BaseModel):
     )
 
 
+class ClaudeIdTokenClaims(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sub: str | None = None
+    email: str | None = None
+    name: str | None = None
+    exp: int | float | str | None = None
+
+
 @dataclass
 class AccountClaims:
     account_id: str | None
@@ -96,6 +105,31 @@ def generate_unique_account_id(account_id: str | None, email: str | None) -> str
         return f"{account_id}_{email_hash}"
     if account_id:
         return account_id
+    return fallback_account_id(email)
+
+
+def extract_claude_id_token_claims(id_token: str) -> ClaudeIdTokenClaims:
+    try:
+        parts = id_token.split(".")
+        if len(parts) < 2:
+            return ClaudeIdTokenClaims()
+        payload = parts[1]
+        padding = "=" * (-len(payload) % 4)
+        decoded = base64.urlsafe_b64decode(payload + padding)
+        data = json.loads(decoded)
+        if not isinstance(data, dict):
+            return ClaudeIdTokenClaims()
+        return ClaudeIdTokenClaims.model_validate(data)
+    except Exception:
+        return ClaudeIdTokenClaims()
+
+
+def generate_unique_claude_account_id(sub: str | None, email: str | None) -> str:
+    if sub and email and email != DEFAULT_EMAIL:
+        email_hash = hashlib.sha256(email.encode()).hexdigest()[:8]
+        return f"{sub}_{email_hash}"
+    if sub:
+        return sub
     return fallback_account_id(email)
 
 

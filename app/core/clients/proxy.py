@@ -1716,6 +1716,7 @@ async def compact_responses(
     access_token: str,
     account_id: str | None,
     session: aiohttp.ClientSession | None = None,
+    base_url: str | None = None,
 ) -> CompactResponsePayload:
     transport = _CompactCommandTransport(
         payload=payload,
@@ -1723,6 +1724,7 @@ async def compact_responses(
         access_token=access_token,
         account_id=account_id,
         session=session or get_http_client().session,
+        base_url=base_url,
     )
     return await transport.execute()
 
@@ -1738,10 +1740,11 @@ class _CompactCommandTransport:
     access_token: str
     account_id: str | None
     session: aiohttp.ClientSession
+    base_url: str | None = None
 
     async def execute(self) -> CompactResponsePayload:
         settings = get_settings()
-        upstream_base = settings.upstream_base_url.rstrip("/")
+        upstream_base = (self.base_url or settings.upstream_base_url).rstrip("/")
         url = f"{upstream_base}/codex/responses/compact"
         upstream_headers = _build_upstream_headers(
             self.headers,

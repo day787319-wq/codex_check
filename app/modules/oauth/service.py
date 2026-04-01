@@ -14,13 +14,16 @@ from app.core.auth import (
     DEFAULT_EMAIL,
     DEFAULT_PLAN,
     OpenAIAuthClaims,
+    extract_claude_id_token_claims,
     extract_id_token_claims,
     generate_unique_account_id,
+    generate_unique_claude_account_id,
 )
 from app.core.clients.oauth import (
     OAuthError,
     OAuthTokens,
     build_authorization_url,
+    build_claude_authorization_url,
     exchange_authorization_code,
     exchange_device_token,
     generate_pkce_pair,
@@ -49,6 +52,7 @@ _SUCCESS_TEMPLATE = Path(__file__).resolve().parent / "templates" / "oauth_succe
 class OAuthState:
     status: str = "pending"
     method: str | None = None
+    provider: str = "openai"
     error_message: str | None = None
     state_token: str | None = None
     code_verifier: str | None = None
@@ -131,13 +135,30 @@ class OauthService:
 
     async def start_oauth(self, request: OauthStartRequest) -> OauthStartResponse:
         force_method = (request.force_method or "").lower()
+        requested_provider = (request.provider or "openai").lower()
         if not force_method:
             accounts = await self._accounts_repo.list_accounts()
-            if accounts:
+            provider_accounts = [a for a in accounts if (a.provider or "openai") == requested_provider]
+            if provider_accounts:
                 async with self._store.lock:
                     await self._store._cleanup_locked()
-                    self._store._state = OAuthState(status="success")
+                    self._store._state = OAuthState(status="success", provider=requested_provider)
                 return OauthStartResponse(method="browser")
+
+        if requested_provider == "claude":
+            if force_method == "device":
+                raise OAuthError(
+                    "unsupported_method",
+                    "Device code flow is not supported for Claude accounts. Use browser flow.",
+                )
+            try:
+                return await self._start_claude_browser_flow()
+            except OSError:
+                raise OAuthError(
+                    "callback_unavailable",
+                    "Unable to start local callback server on port 1455. "
+                    "Ensure the port is free and try again.",
+                )
 
         if force_method == "device":
             return await self._start_device_flow()
@@ -194,6 +215,7 @@ class OauthService:
             state = self._store.state
             state.status = "pending"
             state.method = "browser"
+            state.provider = "openai"
             state.state_token = state_token
             state.code_verifier = code_verifier
             state.error_message = None
@@ -214,6 +236,37 @@ class OauthService:
             method="browser",
             authorization_url=authorization_url,
             callback_url=settings.oauth_redirect_uri,
+        )
+
+    async def _start_claude_browser_flow(self) -> OauthStartResponse:
+        await self._store.reset()
+        code_verifier, code_challenge = generate_pkce_pair()
+        state_token = secrets.token_urlsafe(16)
+        settings = get_settings()
+        authorization_url = build_claude_authorization_url(state=state_token, code_challenge=code_challenge)
+
+        async with self._store.lock:
+            state = self._store.state
+            state.status = "pending"
+            state.method = "browser"
+            state.provider = "claude"
+            state.state_token = state_token
+            state.code_verifier = code_verifier
+            state.error_message = None
+
+        callback_server = OAuthCallbackServer(
+            self._handle_callback,
+            host=settings.oauth_callback_host,
+            port=settings.oauth_callback_port,
+        )
+        await callback_server.start()
+        async with self._store.lock:
+            self._store.state.callback_server = callback_server
+
+        return OauthStartResponse(
+            method="browser",
+            authorization_url=authorization_url,
+            callback_url=settings.claude_oauth_redirect_uri,
         )
 
     async def manual_callback(self, callback_url: str) -> ManualCallbackResponse:
@@ -240,6 +293,7 @@ class OauthService:
         async with self._store.lock:
             expected_state = self._store.state.state_token
             verifier = self._store.state.code_verifier
+            provider = self._store.state.provider
 
         if not code or not state or state != expected_state or not verifier:
             message = "Invalid OAuth callback: state mismatch or missing code."
@@ -247,8 +301,18 @@ class OauthService:
             return ManualCallbackResponse(status="error", error_message=message)
 
         try:
-            tokens = await exchange_authorization_code(code=code, code_verifier=verifier)
-            await self._persist_tokens(tokens)
+            settings = get_settings()
+            if provider == "claude":
+                tokens = await exchange_authorization_code(
+                    code=code,
+                    code_verifier=verifier,
+                    base_url=settings.claude_auth_base_url,
+                    client_id=settings.claude_oauth_client_id,
+                    redirect_uri=settings.claude_oauth_redirect_uri,
+                )
+            else:
+                tokens = await exchange_authorization_code(code=code, code_verifier=verifier)
+            await self._persist_tokens(tokens, provider=provider)
             await self._set_success()
             asyncio.create_task(self._stop_callback_server())
             return ManualCallbackResponse(status="success")
@@ -304,14 +368,25 @@ class OauthService:
         async with self._store.lock:
             expected_state = self._store.state.state_token
             verifier = self._store.state.code_verifier
+            provider = self._store.state.provider
 
         if not code or not state or state != expected_state or not verifier:
             await self._set_error("Invalid OAuth callback state.")
             return self._html_response(_error_html("Invalid OAuth callback."))
 
         try:
-            tokens = await exchange_authorization_code(code=code, code_verifier=verifier)
-            await self._persist_tokens(tokens)
+            settings = get_settings()
+            if provider == "claude":
+                tokens = await exchange_authorization_code(
+                    code=code,
+                    code_verifier=verifier,
+                    base_url=settings.claude_auth_base_url,
+                    client_id=settings.claude_oauth_client_id,
+                    redirect_uri=settings.claude_oauth_redirect_uri,
+                )
+            else:
+                tokens = await exchange_authorization_code(code=code, code_verifier=verifier)
+            await self._persist_tokens(tokens, provider=provider)
             await self._set_success()
             html = _success_html()
         except OAuthError as exc:
@@ -347,29 +422,47 @@ class OauthService:
                 if self._store.state.poll_task is current:
                     self._store.state.poll_task = None
 
-    async def _persist_tokens(self, tokens: OAuthTokens) -> None:
-        claims = extract_id_token_claims(tokens.id_token)
-        auth_claims = claims.auth or OpenAIAuthClaims()
-        raw_account_id = auth_claims.chatgpt_account_id or claims.chatgpt_account_id
-        email = claims.email or DEFAULT_EMAIL
-        account_id = generate_unique_account_id(raw_account_id, email)
-        plan_type = coerce_account_plan_type(
-            auth_claims.chatgpt_plan_type or claims.chatgpt_plan_type,
-            DEFAULT_PLAN,
-        )
-
-        account = Account(
-            id=account_id,
-            chatgpt_account_id=raw_account_id,
-            email=email,
-            plan_type=plan_type,
-            access_token_encrypted=self._encryptor.encrypt(tokens.access_token),
-            refresh_token_encrypted=self._encryptor.encrypt(tokens.refresh_token),
-            id_token_encrypted=self._encryptor.encrypt(tokens.id_token),
-            last_refresh=utcnow(),
-            status=AccountStatus.ACTIVE,
-            deactivation_reason=None,
-        )
+    async def _persist_tokens(self, tokens: OAuthTokens, *, provider: str = "openai") -> None:
+        if provider == "claude":
+            claude_claims = extract_claude_id_token_claims(tokens.id_token)
+            email = claude_claims.email or DEFAULT_EMAIL
+            account_id = generate_unique_claude_account_id(claude_claims.sub, email)
+            account = Account(
+                id=account_id,
+                provider="claude",
+                chatgpt_account_id=None,
+                email=email,
+                plan_type="claude",
+                access_token_encrypted=self._encryptor.encrypt(tokens.access_token),
+                refresh_token_encrypted=self._encryptor.encrypt(tokens.refresh_token),
+                id_token_encrypted=self._encryptor.encrypt(tokens.id_token),
+                last_refresh=utcnow(),
+                status=AccountStatus.ACTIVE,
+                deactivation_reason=None,
+            )
+        else:
+            claims = extract_id_token_claims(tokens.id_token)
+            auth_claims = claims.auth or OpenAIAuthClaims()
+            raw_account_id = auth_claims.chatgpt_account_id or claims.chatgpt_account_id
+            email = claims.email or DEFAULT_EMAIL
+            account_id = generate_unique_account_id(raw_account_id, email)
+            plan_type = coerce_account_plan_type(
+                auth_claims.chatgpt_plan_type or claims.chatgpt_plan_type,
+                DEFAULT_PLAN,
+            )
+            account = Account(
+                id=account_id,
+                provider="openai",
+                chatgpt_account_id=raw_account_id,
+                email=email,
+                plan_type=plan_type,
+                access_token_encrypted=self._encryptor.encrypt(tokens.access_token),
+                refresh_token_encrypted=self._encryptor.encrypt(tokens.refresh_token),
+                id_token_encrypted=self._encryptor.encrypt(tokens.id_token),
+                last_refresh=utcnow(),
+                status=AccountStatus.ACTIVE,
+                deactivation_reason=None,
+            )
         if self._repo_factory:
             async with self._repo_factory() as repo:
                 await repo.upsert(account)

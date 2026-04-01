@@ -130,8 +130,8 @@ export function AccountsPage() {
           open={oauthDialog.open}
           state={oauth.state}
           onOpenChange={oauthDialog.onOpenChange}
-          onStart={async (method) => {
-            await oauth.start(method);
+          onStart={async (method, provider) => {
+            await oauth.start(method, provider);
           }}
           onComplete={async () => {
             await oauth.complete();

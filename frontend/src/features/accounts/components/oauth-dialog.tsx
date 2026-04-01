@@ -108,7 +108,7 @@ export type OauthDialogProps = {
   open: boolean;
   state: OAuthState;
   onOpenChange: (open: boolean) => void;
-  onStart: (method?: "browser" | "device") => Promise<void>;
+  onStart: (method?: "browser" | "device", provider?: "openai" | "claude") => Promise<void>;
   onComplete: () => Promise<void>;
   onManualCallback: (callbackUrl: string) => Promise<void>;
   onReset: () => void;
@@ -124,6 +124,7 @@ export function OauthDialog({
   onReset,
 }: OauthDialogProps) {
   const [selectedMethod, setSelectedMethod] = useState<"browser" | "device">("browser");
+  const [selectedProvider, setSelectedProvider] = useState<"openai" | "claude">("openai");
   const stage = getStage(state);
   const completedRef = useRef(false);
 
@@ -142,11 +143,13 @@ export function OauthDialog({
     if (!next) {
       onReset();
       setSelectedMethod("browser");
+      setSelectedProvider("openai");
     }
   };
 
   const handleStart = () => {
-    void onStart(selectedMethod);
+    const method = selectedProvider === "claude" ? "browser" : selectedMethod;
+    void onStart(method, selectedProvider);
   };
 
   const handleChangeMethod = () => {
@@ -158,46 +161,86 @@ export function OauthDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {stage === "success" ? "Account added" : stage === "error" ? "Authorization failed" : "Add account with OAuth"}
+            {stage === "success"
+              ? "Account added"
+              : stage === "error"
+                ? "Authorization failed"
+                : selectedProvider === "claude"
+                  ? "Add Claude account with OAuth"
+                  : "Add account with OAuth"}
           </DialogTitle>
           {stage === "intro" ? (
-            <DialogDescription>Choose a sign-in method and complete authorization.</DialogDescription>
+            <DialogDescription>Choose a provider and sign-in method.</DialogDescription>
           ) : null}
         </DialogHeader>
 
         {/* Intro stage */}
         {stage === "intro" ? (
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => setSelectedMethod("browser")}
-              className={cn(
-                "w-full rounded-lg border p-3 text-left transition-colors",
-                selectedMethod === "browser"
-                  ? "border-primary bg-primary/5"
-                  : "hover:bg-muted/50",
-              )}
-            >
-              <p className="text-sm font-medium">Browser (PKCE)</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Opens a browser window for sign-in. Recommended for most users.
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedMethod("device")}
-              className={cn(
-                "w-full rounded-lg border p-3 text-left transition-colors",
-                selectedMethod === "device"
-                  ? "border-primary bg-primary/5"
-                  : "hover:bg-muted/50",
-              )}
-            >
-              <p className="text-sm font-medium">Device code</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Use a code on another device. Useful for headless environments.
-              </p>
-            </button>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">Provider</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedProvider("openai")}
+                  className={cn(
+                    "rounded-lg border p-3 text-left transition-colors",
+                    selectedProvider === "openai"
+                      ? "border-primary bg-primary/5"
+                      : "hover:bg-muted/50",
+                  )}
+                >
+                  <p className="text-sm font-medium">OpenAI / ChatGPT</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedProvider("claude"); setSelectedMethod("browser"); }}
+                  className={cn(
+                    "rounded-lg border p-3 text-left transition-colors",
+                    selectedProvider === "claude"
+                      ? "border-primary bg-primary/5"
+                      : "hover:bg-muted/50",
+                  )}
+                >
+                  <p className="text-sm font-medium">Claude (Anthropic)</p>
+                </button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">Sign-in method</p>
+              <button
+                type="button"
+                onClick={() => setSelectedMethod("browser")}
+                className={cn(
+                  "w-full rounded-lg border p-3 text-left transition-colors",
+                  selectedMethod === "browser"
+                    ? "border-primary bg-primary/5"
+                    : "hover:bg-muted/50",
+                )}
+              >
+                <p className="text-sm font-medium">Browser (PKCE)</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Opens a browser window for sign-in. Recommended for most users.
+                </p>
+              </button>
+              {selectedProvider !== "claude" ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod("device")}
+                  className={cn(
+                    "w-full rounded-lg border p-3 text-left transition-colors",
+                    selectedMethod === "device"
+                      ? "border-primary bg-primary/5"
+                      : "hover:bg-muted/50",
+                  )}
+                >
+                  <p className="text-sm font-medium">Device code</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Use a code on another device. Useful for headless environments.
+                  </p>
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

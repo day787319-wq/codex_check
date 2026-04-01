@@ -47,12 +47,14 @@ class AuthManager:
     async def ensure_fresh(self, account: Account, *, force: bool = False) -> Account:
         if force or should_refresh(account.last_refresh):
             account = await self.refresh_account(account)
+        if (account.provider or "openai") != "openai":
+            return account
         return await self._ensure_chatgpt_account_id(account)
 
     async def refresh_account(self, account: Account) -> Account:
         refresh_token = self._encryptor.decrypt(account.refresh_token_encrypted)
         try:
-            result = await refresh_access_token(refresh_token)
+            result = await refresh_access_token(refresh_token, provider=account.provider or "openai")
         except RefreshError as exc:
             if exc.is_permanent:
                 reason = PERMANENT_FAILURE_CODES.get(exc.code, exc.message)

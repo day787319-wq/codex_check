@@ -83,6 +83,30 @@ def build_authorization_url(
     return f"{auth_base}/oauth/authorize?{query}"
 
 
+def build_claude_authorization_url(
+    *,
+    state: str,
+    code_challenge: str,
+    base_url: str | None = None,
+    client_id: str | None = None,
+    redirect_uri: str | None = None,
+    scope: str | None = None,
+) -> str:
+    settings = get_settings()
+    auth_base = (base_url or settings.claude_auth_base_url).rstrip("/")
+    params = {
+        "response_type": "code",
+        "client_id": client_id or settings.claude_oauth_client_id,
+        "redirect_uri": redirect_uri or settings.claude_oauth_redirect_uri,
+        "scope": scope or settings.claude_oauth_scope,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+        "state": state,
+    }
+    query = urlencode(params, quote_via=quote)
+    return f"{auth_base}/oauth/authorize?{query}"
+
+
 async def exchange_authorization_code(
     *,
     code: str,

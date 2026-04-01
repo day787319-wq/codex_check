@@ -53,6 +53,7 @@ export const AccountSummarySchema = z.object({
   email: z.string(),
   displayName: z.string(),
   planType: z.string(),
+  provider: z.string().default("openai"),
   status: z.string(),
   usage: AccountUsageSchema.nullable().optional(),
   resetAtPrimary: z.string().datetime({ offset: true }).nullable().optional(),
@@ -87,6 +88,7 @@ export const AccountActionResponseSchema = z.object({
 
 export const OauthStartRequestSchema = z.object({
   forceMethod: z.string().optional(),
+  provider: z.enum(["openai", "claude"]).optional(),
 });
 
 export const OauthStartResponseSchema = z.object({
@@ -130,6 +132,7 @@ export const RuntimeConnectAddressResponseSchema = z.object({
 export const OAuthStateSchema = z.object({
   status: z.enum(["idle", "starting", "pending", "success", "error"]),
   method: z.enum(["browser", "device"]).nullable(),
+  provider: z.enum(["openai", "claude"]).default("openai"),
   authorizationUrl: z.string().nullable(),
   callbackUrl: z.string().nullable(),
   verificationUrl: z.string().nullable(),

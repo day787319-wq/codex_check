@@ -11,6 +11,7 @@ import { OAuthStateSchema, type OAuthState } from "@/features/accounts/schemas";
 const INITIAL_OAUTH_STATE: OAuthState = OAuthStateSchema.parse({
   status: "idle",
   method: null,
+  provider: "openai",
   authorizationUrl: null,
   callbackUrl: null,
   verificationUrl: null,
@@ -72,16 +73,17 @@ export function useOauth() {
     }
   }, []);
 
-  const start = useCallback(async (forceMethod?: "browser" | "device") => {
+  const start = useCallback(async (forceMethod?: "browser" | "device", provider?: "openai" | "claude") => {
     clearPollTimer();
     clearCountdownTimer();
     setState((prev) => ({ ...prev, status: "starting", errorMessage: null }));
 
     try {
-      const response = await startOauth({ forceMethod });
+      const response = await startOauth({ forceMethod, provider });
       const nextState = OAuthStateSchema.parse({
         status: "pending",
         method: response.method === "device" ? "device" : "browser",
+        provider: provider ?? "openai",
         authorizationUrl: response.authorizationUrl,
         callbackUrl: response.callbackUrl,
         verificationUrl: response.verificationUrl,

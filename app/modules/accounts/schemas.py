@@ -61,6 +61,7 @@ class AccountSummary(DashboardModel):
     email: str
     display_name: str
     plan_type: str
+    provider: str = "openai"
     status: str
     usage: AccountUsage | None = None
     reset_at_primary: datetime | None = None
