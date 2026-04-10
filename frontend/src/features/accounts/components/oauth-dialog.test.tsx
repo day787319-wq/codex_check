@@ -7,6 +7,7 @@ import { OauthDialog } from "@/features/accounts/components/oauth-dialog";
 const idleState = {
   status: "idle" as const,
   method: null,
+  provider: "openai" as const,
   authorizationUrl: null,
   callbackUrl: null,
   verificationUrl: null,
@@ -20,6 +21,7 @@ const idleState = {
 const devicePendingState = {
   status: "pending" as const,
   method: "device" as const,
+  provider: "openai" as const,
   authorizationUrl: null,
   callbackUrl: null,
   verificationUrl: "https://auth.example.com/device",
@@ -33,6 +35,7 @@ const devicePendingState = {
 const browserPendingState = {
   status: "pending" as const,
   method: "browser" as const,
+  provider: "openai" as const,
   authorizationUrl: "https://auth.example.com/authorize",
   callbackUrl: "http://127.0.0.1:1455/auth/callback",
   verificationUrl: null,

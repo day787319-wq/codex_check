@@ -106,6 +106,13 @@ class StickySessionsRepository:
         await self._session.commit()
         return deleted
 
+    async def delete_by_kind(self, kind: StickySessionKind) -> int:
+        statement = delete(StickySession).where(StickySession.kind == kind)
+        result = await self._session.execute(statement.returning(StickySession.key))
+        deleted = len(result.scalars().all())
+        await self._session.commit()
+        return deleted
+
     async def list_entries(
         self,
         *,

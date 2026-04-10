@@ -100,6 +100,7 @@ class AccountReactivateResponse(DashboardModel):
 
 class AccountUseOnlyResponse(DashboardModel):
     status: str
+    codex_session_key: str | None = None
 
 
 class AccountDeleteResponse(DashboardModel):

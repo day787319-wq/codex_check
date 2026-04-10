@@ -56,6 +56,7 @@ def select_account(
     current = now or time.time()
     available: list[AccountState] = []
     in_error_backoff: list[AccountState] = []
+    rate_limited_cooldown_clear: list[AccountState] = []
     all_states = list(states)
 
     for state in all_states:
@@ -68,6 +69,13 @@ def select_account(
                 state.status = AccountStatus.ACTIVE
                 state.error_count = 0
                 state.reset_at = None
+            elif not state.cooldown_until or current >= state.cooldown_until:
+                # Short per-request cooldown has cleared even though the
+                # upstream reset window hasn't.  Park these for optimistic
+                # retry: they may have recovered before reset_at, and they
+                # are strictly better than returning "no accounts".
+                rate_limited_cooldown_clear.append(state)
+                continue
             else:
                 continue
         if state.status == AccountStatus.QUOTA_EXCEEDED:
@@ -105,13 +113,20 @@ def select_account(
         # traffic regardless, so they shouldn't prevent trying recoverable
         # accounts.  This prevents #140: all accounts locked out during
         # a widespread upstream outage.
-        if len(in_error_backoff) > 1 and allow_backoff_fallback:
+        if in_error_backoff and allow_backoff_fallback:
 
             def _backoff_expires_at(s: AccountState) -> float:
                 backoff = min(300, 30 * (2 ** (s.error_count - 3)))
                 return (s.last_error_at or 0.0) + backoff
 
             available.append(min(in_error_backoff, key=_backoff_expires_at))
+        elif rate_limited_cooldown_clear and allow_backoff_fallback:
+            # All error-backoff accounts are gone but some RATE_LIMITED
+            # accounts have served their short cooldown.  Try the one
+            # whose reset window expires soonest — it is most likely to
+            # accept traffic again and avoids blocking for the full
+            # upstream reset window unnecessarily.
+            available.append(min(rate_limited_cooldown_clear, key=lambda s: s.reset_at or float("inf")))
         else:
             deactivated = [s for s in all_states if s.status == AccountStatus.DEACTIVATED]
             paused = [s for s in all_states if s.status == AccountStatus.PAUSED]
@@ -129,6 +144,11 @@ def select_account(
                 if reset_candidates:
                     wait_seconds = max(0, min(reset_candidates) - int(current))
                     return SelectionResult(None, f"Rate limit exceeded. Try again in {wait_seconds:.0f}s")
+            if rate_limited:
+                reset_candidates = [s.reset_at for s in rate_limited if s.reset_at]
+                if reset_candidates:
+                    wait_seconds = max(0, min(reset_candidates) - int(current))
+                    return SelectionResult(None, f"Rate limited. Try again in {wait_seconds:.0f}s")
             cooldowns = [s.cooldown_until for s in all_states if s.cooldown_until and s.cooldown_until > current]
             if cooldowns:
                 wait_seconds = max(0.0, min(cooldowns) - current)

@@ -84,6 +84,7 @@ export const AccountImportResponseSchema = z.object({
 
 export const AccountActionResponseSchema = z.object({
   status: z.string(),
+  codexSessionKey: z.string().nullable().optional(),
 });
 
 export const OauthStartRequestSchema = z.object({

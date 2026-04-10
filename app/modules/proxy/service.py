@@ -158,14 +158,21 @@ class ProxyService:
         self._http_bridge_turn_state_index: dict[tuple[str, str | None], _HTTPBridgeSessionKey] = {}
         self._http_bridge_lock = anyio.Lock()
 
-    async def invalidate_affinity_for_exclusive_account(self, account_id: str) -> None:
+    async def invalidate_affinity_for_exclusive_account(self, account_id: str) -> str:
         async with self._repo_factory() as repos:
             deleted_sticky_sessions = await repos.sticky_sessions.delete_for_other_accounts(account_id)
+            deleted_codex_sessions = await repos.sticky_sessions.delete_by_kind(StickySessionKind.CODEX_SESSION)
+            codex_session_key = f"manual-codex-session-{uuid4().hex}"
+            await repos.sticky_sessions.upsert(
+                codex_session_key,
+                account_id,
+                kind=StickySessionKind.CODEX_SESSION,
+            )
 
         sessions_to_close: list[_HTTPBridgeSession] = []
         async with self._http_bridge_lock:
             for key, session in list(self._http_bridge_sessions.items()):
-                if session.account.id == account_id:
+                if session.account.id == account_id and not session.codex_session:
                     continue
                 self._http_bridge_sessions.pop(key, None)
                 sessions_to_close.append(session)
@@ -174,11 +181,15 @@ class ProxyService:
             await self._close_http_bridge_session(session)
 
         logger.info(
-            "Invalidated affinity for exclusive account_id=%s deleted_sticky_sessions=%s closed_http_bridge_sessions=%s",
+            "Invalidated affinity for exclusive account_id=%s deleted_sticky_sessions=%s "
+            "deleted_codex_sessions=%s closed_http_bridge_sessions=%s new_codex_session_key=%s",
             account_id,
             deleted_sticky_sessions,
+            deleted_codex_sessions,
             len(sessions_to_close),
+            _hash_identifier(codex_session_key),
         )
+        return codex_session_key
 
     async def list_live_codex_bridge_sessions(self) -> list[LiveCodexBridgeSessionSnapshot]:
         snapshots: list[LiveCodexBridgeSessionSnapshot] = []
@@ -197,6 +208,11 @@ class ProxyService:
                     )
                 )
         return snapshots
+
+    async def _is_account_currently_active(self, account_id: str) -> bool:
+        async with self._repo_factory() as repos:
+            current = await repos.accounts.get_by_id(account_id)
+        return current is not None and current.status == AccountStatus.ACTIVE
 
     def stream_responses(
         self,
@@ -956,6 +972,23 @@ class ProxyService:
                     upstream = None
                     account = None
 
+                if request_state is not None and upstream is not None and account is not None:
+                    if not await self._is_account_currently_active(account.id):
+                        if upstream_reader is not None:
+                            upstream_reader.cancel()
+                            try:
+                                await upstream_reader
+                            except asyncio.CancelledError:
+                                pass
+                            upstream_reader = None
+                        upstream_control = None
+                        try:
+                            await upstream.close()
+                        except Exception:
+                            logger.debug("Failed to close upstream websocket after account switch", exc_info=True)
+                        upstream = None
+                        account = None
+
                 if request_state is not None:
                     await response_create_gate.acquire()
                     async with pending_lock:
@@ -1478,7 +1511,7 @@ class ProxyService:
         max_sessions: int,
         previous_response_id: str | None = None,
     ) -> "_HTTPBridgeSession":
-        settings = get_settings()
+        settings = await get_settings_cache().get()
         api_key_id = api_key.id if api_key is not None else None
         effective_idle_ttl_seconds = _effective_http_bridge_idle_ttl_seconds(
             affinity=affinity,

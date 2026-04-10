@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AlertMessage } from "@/components/alert-message";
 import { LoadingOverlay } from "@/components/layout/loading-overlay";
 import { useDialogState } from "@/hooks/use-dialog-state";
+import { AccountEmailSwitcher } from "@/features/accounts/components/account-email-switcher";
 import { AccountDetail } from "@/features/accounts/components/account-detail";
 import { AccountList } from "@/features/accounts/components/account-list";
 import { AccountsSkeleton } from "@/features/accounts/components/accounts-skeleton";
@@ -91,27 +92,35 @@ export function AccountsPage() {
       {!accountsQuery.data ? (
         <AccountsSkeleton />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-          <div className="rounded-xl border bg-card p-4">
-            <AccountList
-              accounts={accounts}
-              selectedAccountId={resolvedSelectedAccountId}
-              onSelect={handleSelectAccount}
-              onOpenImport={() => importDialog.show()}
-              onOpenOauth={() => oauthDialog.show()}
+        <div className="space-y-4">
+          <AccountEmailSwitcher
+            accounts={accounts}
+            busy={mutationBusy}
+            onSwitch={(accountId) => void useOnlyMutation.mutateAsync(accountId)}
+          />
+
+          <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+            <div className="rounded-xl border bg-card p-4">
+              <AccountList
+                accounts={accounts}
+                selectedAccountId={resolvedSelectedAccountId}
+                onSelect={handleSelectAccount}
+                onOpenImport={() => importDialog.show()}
+                onOpenOauth={() => oauthDialog.show()}
+              />
+            </div>
+
+            <AccountDetail
+              account={selectedAccount}
+              showAccountId={selectedAccount ? duplicateAccountIds.has(selectedAccount.accountId) : false}
+              busy={mutationBusy}
+              onUseOnly={(accountId) => void useOnlyMutation.mutateAsync(accountId)}
+              onPause={(accountId) => void pauseMutation.mutateAsync(accountId)}
+              onResume={(accountId) => void resumeMutation.mutateAsync(accountId)}
+              onDelete={(accountId) => deleteDialog.show(accountId)}
+              onReauth={() => oauthDialog.show()}
             />
           </div>
-
-          <AccountDetail
-            account={selectedAccount}
-            showAccountId={selectedAccount ? duplicateAccountIds.has(selectedAccount.accountId) : false}
-            busy={mutationBusy}
-            onUseOnly={(accountId) => void useOnlyMutation.mutateAsync(accountId)}
-            onPause={(accountId) => void pauseMutation.mutateAsync(accountId)}
-            onResume={(accountId) => void resumeMutation.mutateAsync(accountId)}
-            onDelete={(accountId) => deleteDialog.show(accountId)}
-            onReauth={() => oauthDialog.show()}
-          />
         </div>
       )}
 

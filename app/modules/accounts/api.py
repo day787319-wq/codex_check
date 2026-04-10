@@ -77,8 +77,8 @@ async def use_account_only(
     success = await context.service.use_account_only(account_id)
     if not success:
         raise DashboardNotFoundError("Account not found", code="account_not_found")
-    await proxy_context.service.invalidate_affinity_for_exclusive_account(account_id)
-    return AccountUseOnlyResponse(status="exclusive_activated")
+    codex_session_key = await proxy_context.service.invalidate_affinity_for_exclusive_account(account_id)
+    return AccountUseOnlyResponse(status="exclusive_activated", codex_session_key=codex_session_key)
 
 
 @router.post("/{account_id}/pause", response_model=AccountPauseResponse)

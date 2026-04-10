@@ -308,6 +308,8 @@ async def test_use_only_account_activates_target_and_pauses_other_non_deactivate
     response = await async_client.post("/api/accounts/acc_use_only_target/use-only")
     assert response.status_code == 200
     assert response.json()["status"] == "exclusive_activated"
+    assert isinstance(response.json()["codexSessionKey"], str)
+    assert response.json()["codexSessionKey"].startswith("manual-codex-session-")
 
     accounts_response = await async_client.get("/api/accounts")
     assert accounts_response.status_code == 200
@@ -346,7 +348,9 @@ async def test_use_only_account_clears_sticky_sessions_for_other_accounts(async_
 
     response = await async_client.post("/api/accounts/acc_use_only_target/use-only")
     assert response.status_code == 200
-    assert response.json()["status"] == "exclusive_activated"
+    payload = response.json()
+    assert payload["status"] == "exclusive_activated"
+    assert isinstance(payload["codexSessionKey"], str)
 
     async with SessionLocal() as session:
         rows = (
@@ -355,9 +359,10 @@ async def test_use_only_account_clears_sticky_sessions_for_other_accounts(async_
             )
         ).scalars().all()
 
-    assert [(row.key, row.kind, row.account_id) for row in rows] == [
-        ("exclusive-target-session", StickySessionKind.CODEX_SESSION, "acc_use_only_target")
-    ]
+    assert len(rows) == 1
+    assert rows[0].kind == StickySessionKind.CODEX_SESSION
+    assert rows[0].account_id == "acc_use_only_target"
+    assert rows[0].key == payload["codexSessionKey"]
 
 
 @pytest.mark.asyncio
